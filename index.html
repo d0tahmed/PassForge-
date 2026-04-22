@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PassForge — Password Strength Analyzer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&family=Syne:wght@400;700;800&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #04050c;
+      --surface:   #0a0c17cc;
+      --surface2:  #111422cc;
+      --border:    #1a1d30;
+      --border2:   #252940;
+      --text:      #c8cfe8;
+      --muted:     #424866;
+      --accent:    #00ffaa;
+      --accent2:   #00cfff;
+      --red:       #ff3d5a;
+      --yellow:    #ffd166;
+      --green:     #00ffaa;
+      --purple:    #b57aff;
+      --glow:      rgba(0,255,170,0.2);
+      --glow2:     rgba(0,207,255,0.15);
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ── Canvas bg ── */
+    #bgCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%; height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Scanline overlay */
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.07) 2px,
+        rgba(0,0,0,0.07) 4px
+      );
+    }
+
+    /* Vignette */
+    .vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background: radial-gradient(ellipse 80% 80% at 50% 50%,
+        transparent 40%,
+        rgba(4,5,12,0.7) 100%
+      );
+    }
+
+    .wrapper {
+      position: relative;
+      z-index: 10;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 48px 20px 80px;
+    }
+
+    /* ── Header ── */
+    header { text-align: center; margin-bottom: 52px; }
+
+    .logo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0,255,170,0.06);
+      border: 1px solid rgba(0,255,170,0.2);
+      border-radius: 999px;
+      padding: 6px 16px 6px 10px;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+      text-transform: uppercase;
+      margin-bottom: 24px;
+      backdrop-filter: blur(8px);
+    }
+
+    .logo-badge .dot {
+      width: 8px; height: 8px;
+      background: var(--accent);
+      border-radius: 50%;
+      animation: pulse-dot 2s ease-in-out infinite;
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    @keyframes pulse-dot {
+      0%,100% { opacity: 1; transform: scale(1); }
+      50%      { opacity: 0.5; transform: scale(0.7); }
+    }
+
+    h1 {
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: clamp(2.2rem, 7vw, 3.8rem);
+      letter-spacing: -0.03em;
+      line-height: 1;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, #ffffff 20%, var(--accent) 60%, var(--accent2) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 30px rgba(0,255,170,0.3));
+      animation: title-glow 3s ease-in-out infinite alternate;
+    }
+
+    @keyframes title-glow {
+      from { filter: drop-shadow(0 0 20px rgba(0,255,170,0.2)); }
+      to   { filter: drop-shadow(0 0 50px rgba(0,255,170,0.5)); }
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      line-height: 1.8;
+    }
+
+    /* ── Glitch text ── */
+    .glitch-wrap {
+      position: relative;
+      display: inline-block;
+    }
+    .glitch-wrap::before,
+    .glitch-wrap::after {
+      content: attr(data-text);
+      position: absolute;
+      inset: 0;
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: inherit;
+      letter-spacing: inherit;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .glitch-wrap::before {
+      background: linear-gradient(135deg, #ff3d5a, #ff3d5a);
+      clip-path: polygon(0 30%, 100% 30%, 100% 50%, 0 50%);
+      transform: translateX(-2px);
+      animation: glitch-before 4s infinite;
+      opacity: 0;
+    }
+    .glitch-wrap::after {
+      background: linear-gradient(135deg, #00cfff, #00cfff);
+      clip-path: polygon(0 60%, 100% 60%, 100% 70%, 0 70%);
+      transform: translateX(2px);
+      animation: glitch-after 4s infinite;
+      opacity: 0;
+    }
+    @keyframes glitch-before {
+      0%,90%,100% { opacity: 0; transform: translateX(0); }
+      92%          { opacity: 0.8; transform: translateX(-4px); }
+      94%          { opacity: 0.8; transform: translateX(4px); }
+      96%          { opacity: 0; }
+    }
+    @keyframes glitch-after {
+      0%,90%,100% { opacity: 0; transform: translateX(0); }
+      93%          { opacity: 0.8; transform: translateX(4px); }
+      95%          { opacity: 0.8; transform: translateX(-4px); }
+      97%          { opacity: 0; }
+    }
+
+    /* ── Tabs ── */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      background: rgba(10,12,23,0.8);
+      border: 1px solid var(--border2);
+      border-radius: 12px;
+      padding: 4px;
+      margin-bottom: 28px;
+      backdrop-filter: blur(16px);
+    }
+
+    .tab-btn {
+      flex: 1;
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 11px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.25s;
+    }
+
+    .tab-btn.active {
+      background: rgba(0,255,170,0.08);
+      color: var(--accent);
+      border: 1px solid rgba(0,255,170,0.2);
+      box-shadow: 0 0 20px rgba(0,255,170,0.1), inset 0 0 10px rgba(0,255,170,0.04);
+      text-shadow: 0 0 10px rgba(0,255,170,0.5);
+    }
+
+    .tab-btn:hover:not(.active) { color: var(--text); background: rgba(255,255,255,0.03); }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; animation: fadeUp 0.3s ease; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Card ── */
+    .card {
+      background: rgba(10,12,23,0.75);
+      border: 1px solid var(--border2);
+      border-radius: 16px;
+      padding: 28px;
+      margin-bottom: 16px;
+      position: relative;
+      overflow: hidden;
+      backdrop-filter: blur(20px);
+      transition: border-color 0.3s;
+    }
+
+    .card:hover { border-color: rgba(0,255,170,0.15); }
+
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent 0%, var(--accent2) 50%, transparent 100%);
+      opacity: 0.4;
+    }
+
+    /* corner decorators */
+    .card::after {
+      content: '';
+      position: absolute;
+      bottom: 0; right: 0;
+      width: 60px; height: 60px;
+      border-bottom: 1px solid rgba(0,255,170,0.12);
+      border-right: 1px solid rgba(0,255,170,0.12);
+      border-radius: 0 0 16px 0;
+      pointer-events: none;
+    }
+
+    .card-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 16px;
+      opacity: 0.7;
+    }
+
+    /* ── Password Input ── */
+    .input-wrap { position: relative; margin-bottom: 8px; }
+
+    .pw-input {
+      width: 100%;
+      background: rgba(17,20,34,0.6);
+      border: 1px solid var(--border2);
+      border-radius: 10px;
+      color: #fff;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 18px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      padding: 18px 52px 18px 20px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      backdrop-filter: blur(8px);
+    }
+
+    .pw-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(0,255,170,0.12),
+                  0 0 30px rgba(0,255,170,0.06),
+                  inset 0 0 20px rgba(0,255,170,0.03);
+    }
+
+    .pw-input::placeholder { color: var(--muted); font-size: 13px; letter-spacing: 0.04em; }
+
+    .toggle-vis {
+      position: absolute; right: 14px; top: 50%;
+      transform: translateY(-50%);
+      background: none; border: none; cursor: pointer;
+      color: var(--muted); padding: 4px;
+      transition: color 0.2s;
+    }
+    .toggle-vis:hover { color: var(--accent); }
+    .toggle-vis svg { width: 20px; height: 20px; display: block; }
+
+    /* ── Strength bar ── */
+    .strength-row {
+      display: flex; align-items: center; gap: 12px;
+      margin: 18px 0 6px;
+    }
+
+    .strength-bars { display: flex; gap: 5px; flex: 1; }
+
+    .bar-seg {
+      flex: 1; height: 5px; border-radius: 99px;
+      background: rgba(255,255,255,0.05);
+      transition: all 0.45s cubic-bezier(0.34,1.56,0.64,1);
+    }
+
+    .bar-seg.lit-0 { background: var(--red);    box-shadow: 0 0 10px rgba(255,61,90,0.8); }
+    .bar-seg.lit-1 { background: var(--red);    box-shadow: 0 0 10px rgba(255,61,90,0.8); }
+    .bar-seg.lit-2 { background: var(--yellow); box-shadow: 0 0 10px rgba(255,209,102,0.7); }
+    .bar-seg.lit-3 { background: var(--accent2);box-shadow: 0 0 10px rgba(0,207,255,0.7); }
+    .bar-seg.lit-4 { background: var(--accent); box-shadow: 0 0 14px rgba(0,255,170,0.8); }
+
+    .strength-label {
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      min-width: 82px; text-align: right;
+    }
+
+    .sl-0,.sl-1 { color: var(--red);    text-shadow: 0 0 8px rgba(255,61,90,0.6); }
+    .sl-2       { color: var(--yellow); text-shadow: 0 0 8px rgba(255,209,102,0.5); }
+    .sl-3       { color: var(--accent2);text-shadow: 0 0 8px rgba(0,207,255,0.5); }
+    .sl-4       { color: var(--accent); text-shadow: 0 0 10px rgba(0,255,170,0.6); }
+
+    /* ── Stats grid ── */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(3,1fr);
+      gap: 10px; margin-top: 20px;
+    }
+
+    .stat-cell {
+      background: rgba(17,20,34,0.5);
+      border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px; text-align: center;
+      transition: border-color 0.3s, transform 0.2s;
+    }
+    .stat-cell:hover { border-color: rgba(0,207,255,0.2); transform: translateY(-1px); }
+
+    .stat-val {
+      font-size: 22px; font-weight: 800;
+      color: #fff; margin-bottom: 4px;
+      letter-spacing: -0.02em;
+    }
+
+    .stat-key { font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; }
+
+    /* ── Crack section ── */
+    .crack-section { margin-top: 20px; }
+    .crack-title {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.15em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 12px;
+    }
+
+    .crack-list { display: flex; flex-direction: column; gap: 8px; }
+
+    .crack-row {
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(17,20,34,0.5);
+      border: 1px solid var(--border);
+      border-radius: 8px; padding: 11px 14px;
+      font-size: 12px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .crack-row:hover { background: rgba(17,20,34,0.8); border-color: var(--border2); }
+
+    .crack-scenario { color: var(--muted); flex: 1; }
+    .crack-speed { color: var(--border2); font-size: 10px; margin: 0 12px; flex-shrink: 0; }
+    .crack-time { font-weight: 700; font-size: 13px; text-align: right; flex-shrink: 0; }
+
+    .ct-instant  { color: var(--red);    text-shadow: 0 0 8px rgba(255,61,90,0.5); }
+    .ct-minutes  { color: #ff7a3d;       text-shadow: 0 0 8px rgba(255,122,61,0.4); }
+    .ct-hours    { color: var(--yellow); text-shadow: 0 0 8px rgba(255,209,102,0.4); }
+    .ct-days     { color: #a3e635;       text-shadow: 0 0 8px rgba(163,230,53,0.4); }
+    .ct-years    { color: var(--accent); text-shadow: 0 0 10px rgba(0,255,170,0.5); }
+    .ct-infinite { color: var(--purple); text-shadow: 0 0 10px rgba(181,122,255,0.5); }
+
+    /* ── Checklist ── */
+    .checklist { margin-top: 20px; display: flex; flex-direction: column; gap: 7px; }
+
+    .check-item {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 12px; color: var(--muted);
+      transition: color 0.3s;
+    }
+    .check-item.pass { color: var(--text); }
+
+    .check-icon {
+      width: 18px; height: 18px; border-radius: 50%;
+      border: 1.5px solid var(--border2);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; transition: all 0.3s; font-size: 10px; font-weight: 700;
+    }
+    .check-item.pass .check-icon {
+      background: rgba(0,255,170,0.1);
+      border-color: var(--accent); color: var(--accent);
+      box-shadow: 0 0 8px rgba(0,255,170,0.3);
+    }
+
+    /* ── Entropy bar ── */
+    .entropy-bar-wrap {
+      background: rgba(17,20,34,0.5);
+      border: 1px solid var(--border);
+      border-radius: 8px; padding: 14px 16px; margin-top: 16px;
+    }
+
+    .entropy-header {
+      display: flex; justify-content: space-between; align-items: baseline;
+      margin-bottom: 10px; font-size: 12px;
+    }
+    .entropy-label { color: var(--muted); }
+    .entropy-val { font-size: 17px; font-weight: 800; color: #fff; }
+    .entropy-unit { color: var(--muted); font-size: 10px; margin-left: 3px; }
+
+    .entropy-track {
+      height: 7px; background: var(--border); border-radius: 99px; overflow: hidden;
+    }
+    .entropy-fill {
+      height: 100%; border-radius: 99px;
+      background: linear-gradient(90deg, var(--red) 0%, var(--yellow) 40%, var(--accent2) 70%, var(--accent) 100%);
+      transition: width 0.55s cubic-bezier(0.25,1,0.5,1);
+      width: 0%;
+      box-shadow: 0 0 10px rgba(0,255,170,0.4);
+    }
+
+    /* ── Generator Tab ── */
+    .gen-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+
+    .opt-check {
+      display: flex; align-items: center; gap: 10px;
+      background: rgba(17,20,34,0.5);
+      border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 14px;
+      cursor: pointer; font-size: 12px; color: var(--muted);
+      transition: all 0.25s; user-select: none;
+    }
+    .opt-check:hover { border-color: var(--border2); color: var(--text); }
+    .opt-check input { display: none; }
+    .opt-check.checked {
+      border-color: rgba(0,255,170,0.3); color: var(--accent);
+      background: rgba(0,255,170,0.05);
+      box-shadow: 0 0 12px rgba(0,255,170,0.07);
+    }
+    .opt-indicator {
+      width: 17px; height: 17px; border-radius: 4px;
+      border: 1.5px solid currentColor;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; font-size: 10px; font-weight: 800;
+    }
+
+    /* ── Slider ── */
+    .slider-wrap { margin-top: 22px; }
+    .slider-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; font-size: 12px;
+    }
+    .slider-lbl { color: var(--muted); }
+    .slider-num { font-size: 26px; font-weight: 800; color: var(--accent); line-height: 1; text-shadow: 0 0 15px rgba(0,255,170,0.5); }
+
+    input[type="range"] {
+      -webkit-appearance: none; width: 100%; height: 5px;
+      border-radius: 99px; background: var(--border2); outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px rgba(0,255,170,0.6), 0 0 0 3px rgba(0,255,170,0.15);
+      cursor: pointer; transition: box-shadow 0.2s;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      box-shadow: 0 0 22px rgba(0,255,170,0.8), 0 0 0 6px rgba(0,255,170,0.12);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: var(--accent); border: none; cursor: pointer;
+    }
+
+    .quick-lengths { display: flex; gap: 6px; margin-top: 12px; }
+    .ql-btn {
+      flex: 1; background: rgba(17,20,34,0.5);
+      border: 1px solid var(--border); border-radius: 6px; color: var(--muted);
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+      padding: 8px 0; cursor: pointer; transition: all 0.2s;
+    }
+    .ql-btn:hover, .ql-btn.active {
+      border-color: rgba(0,255,170,0.3); color: var(--accent);
+      background: rgba(0,255,170,0.05);
+      box-shadow: 0 0 10px rgba(0,255,170,0.08);
+    }
+
+    /* ── Gen display ── */
+    .gen-display {
+      background: rgba(17,20,34,0.6); border: 1px solid var(--border2);
+      border-radius: 10px; padding: 20px; margin-top: 20px;
+      position: relative; min-height: 72px;
+      display: flex; align-items: center;
+      transition: border-color 0.3s;
+    }
+    .gen-display:has(.gen-pw-text:not([style*="none"])) {
+      border-color: rgba(0,255,170,0.2);
+      box-shadow: 0 0 20px rgba(0,255,170,0.05);
+    }
+
+    .gen-pw-text {
+      font-size: 15px; font-weight: 500; color: #fff;
+      letter-spacing: 0.06em; word-break: break-all; line-height: 1.7; flex: 1;
+    }
+    .gen-pw-text .ch-upper  { color: #e2e8f0; }
+    .gen-pw-text .ch-digit  { color: var(--accent2); text-shadow: 0 0 6px rgba(0,207,255,0.4); }
+    .gen-pw-text .ch-symbol { color: var(--accent);  text-shadow: 0 0 6px rgba(0,255,170,0.4); }
+
+    .gen-placeholder { color: var(--muted); font-size: 12px; }
+
+    .gen-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+    .btn-gen {
+      flex: 1; background: var(--accent); color: #04050c;
+      border: none; border-radius: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px; font-weight: 800;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      padding: 16px 24px; cursor: pointer;
+      transition: all 0.25s; position: relative; overflow: hidden;
+      box-shadow: 0 0 20px rgba(0,255,170,0.25);
+    }
+    .btn-gen::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.18) 0%, transparent 60%);
+    }
+    .btn-gen:hover {
+      background: #00ffcc;
+      box-shadow: 0 0 35px rgba(0,255,170,0.5), 0 4px 15px rgba(0,0,0,0.3);
+      transform: translateY(-2px);
+    }
+    .btn-gen:active { transform: translateY(0); }
+
+    .btn-copy {
+      background: rgba(17,20,34,0.7); border: 1px solid var(--border2);
+      border-radius: 10px; color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px; font-weight: 700; letter-spacing: 0.06em;
+      padding: 16px 22px; cursor: pointer; transition: all 0.2s; white-space: nowrap;
+    }
+    .btn-copy:hover { border-color: rgba(0,207,255,0.3); color: var(--accent2); }
+    .btn-copy.copied { border-color: rgba(0,255,170,0.3); color: var(--accent); }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed; bottom: 28px; left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(10,12,23,0.95);
+      border: 1px solid rgba(0,255,170,0.3);
+      border-radius: 8px; padding: 10px 22px;
+      font-size: 12px; font-weight: 700; color: var(--accent);
+      letter-spacing: 0.08em; opacity: 0; pointer-events: none;
+      transition: all 0.3s; z-index: 1000;
+      box-shadow: 0 0 30px rgba(0,255,170,0.2);
+      backdrop-filter: blur(12px);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Empty state ── */
+    .empty-hint {
+      color: var(--muted); font-size: 12px; text-align: center;
+      padding: 24px 0; letter-spacing: 0.04em;
+    }
+
+    /* ── Footer ── */
+    footer {
+      text-align: center; margin-top: 52px;
+      font-size: 11px; color: var(--muted);
+      letter-spacing: 0.06em; line-height: 2.2;
+    }
+    footer a {
+      color: rgba(0,255,170,0.6); text-decoration: none;
+      border-bottom: 1px solid rgba(0,255,170,0.2);
+      transition: color 0.2s, border-color 0.2s;
+    }
+    footer a:hover { color: var(--accent); border-color: var(--accent); }
+
+    /* ── Responsive ── */
+    @media (max-width: 520px) {
+      .card { padding: 18px; }
+      h1 { font-size: 2rem; }
+      .gen-options { grid-template-columns: 1fr 1fr; }
+      .quick-lengths { flex-wrap: wrap; }
+      .ql-btn { min-width: 40px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Cyberpunk Canvas Background -->
+<canvas id="bgCanvas"></canvas>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<div class="wrapper">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-badge">
+      <span class="dot"></span>
+      Security Tool v1.0
+    </div>
+    <h1>
+      <span class="glitch-wrap" data-text="PassForge">PassForge</span>
+    </h1>
+    <p class="subtitle">Analyze strength · Estimate crack time · Generate secure passwords</p>
+  </header>
+
+  <!-- Tabs -->
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" onclick="switchTab('checker', this)" role="tab">⟨ Analyzer ⟩</button>
+    <button class="tab-btn" onclick="switchTab('generator', this)" role="tab">⟨ Generator ⟩</button>
+  </div>
+
+  <!-- ─── CHECKER TAB ─── -->
+  <div class="tab-pane active" id="tab-checker">
+    <div class="card">
+      <div class="card-label">// enter your password</div>
+      <div class="input-wrap">
+        <input
+          class="pw-input" id="pwInput" type="password"
+          placeholder="Type or paste a password..."
+          autocomplete="off" spellcheck="false"
+          oninput="analyzePassword()"
+        />
+        <button class="toggle-vis" id="visBtn" onclick="toggleVisibility()" title="Toggle visibility">
+          <svg id="eyeIcon" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="strength-row">
+        <div class="strength-bars">
+          <div class="bar-seg" id="bar0"></div>
+          <div class="bar-seg" id="bar1"></div>
+          <div class="bar-seg" id="bar2"></div>
+          <div class="bar-seg" id="bar3"></div>
+          <div class="bar-seg" id="bar4"></div>
+        </div>
+        <div class="strength-label" id="strengthLabel">—</div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-cell">
+          <div class="stat-val" id="statLen">0</div>
+          <div class="stat-key">Length</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val" id="statEntropy">0</div>
+          <div class="stat-key">Entropy (bits)</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-val" id="statCharset">0</div>
+          <div class="stat-key">Charset Size</div>
+        </div>
+      </div>
+
+      <div class="entropy-bar-wrap">
+        <div class="entropy-header">
+          <span class="entropy-label">Entropy Score</span>
+          <span>
+            <span class="entropy-val" id="entropyVal">0</span>
+            <span class="entropy-unit">bits</span>
+          </span>
+        </div>
+        <div class="entropy-track">
+          <div class="entropy-fill" id="entropyFill"></div>
+        </div>
+      </div>
+
+      <div class="checklist">
+        <div class="check-item" id="chk-len">
+          <div class="check-icon">·</div><span>At least 8 characters</span>
+        </div>
+        <div class="check-item" id="chk-upper">
+          <div class="check-icon">·</div><span>Uppercase letters (A–Z)</span>
+        </div>
+        <div class="check-item" id="chk-lower">
+          <div class="check-icon">·</div><span>Lowercase letters (a–z)</span>
+        </div>
+        <div class="check-item" id="chk-digit">
+          <div class="check-icon">·</div><span>Numbers (0–9)</span>
+        </div>
+        <div class="check-item" id="chk-symbol">
+          <div class="check-icon">·</div><span>Special characters (!@#$…)</span>
+        </div>
+        <div class="check-item" id="chk-nocommon">
+          <div class="check-icon">·</div><span>Not a known common password</span>
+        </div>
+        <div class="check-item" id="chk-norep">
+          <div class="check-icon">·</div><span>No repeated patterns (aaa, 123, qwerty)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">// estimated time to crack</div>
+      <div class="crack-list" id="crackList">
+        <div class="empty-hint">Enter a password above to see crack time estimates.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── GENERATOR TAB ─── -->
+  <div class="tab-pane" id="tab-generator">
+    <div class="card">
+      <div class="card-label">// password options</div>
+
+      <div class="gen-options">
+        <label class="opt-check checked" id="optLower">
+          <input type="checkbox" checked onchange="updateOpt(this,'optLower')">
+          <div class="opt-indicator">✓</div>Lowercase (a–z)
+        </label>
+        <label class="opt-check checked" id="optUpper">
+          <input type="checkbox" checked onchange="updateOpt(this,'optUpper')">
+          <div class="opt-indicator">✓</div>Uppercase (A–Z)
+        </label>
+        <label class="opt-check checked" id="optDigits">
+          <input type="checkbox" checked onchange="updateOpt(this,'optDigits')">
+          <div class="opt-indicator">✓</div>Numbers (0–9)
+        </label>
+        <label class="opt-check checked" id="optSymbols">
+          <input type="checkbox" checked onchange="updateOpt(this,'optSymbols')">
+          <div class="opt-indicator">✓</div>Symbols (!@#$)
+        </label>
+      </div>
+
+      <div class="slider-wrap">
+        <div class="slider-header">
+          <span class="slider-lbl">Password Length</span>
+          <span class="slider-num" id="sliderNum">16</span>
+        </div>
+        <input type="range" id="lengthSlider" min="8" max="128" value="16" oninput="onSlide(this.value)" />
+        <div class="quick-lengths">
+          <button class="ql-btn" onclick="setLength(8)">8</button>
+          <button class="ql-btn active" onclick="setLength(16)">16</button>
+          <button class="ql-btn" onclick="setLength(24)">24</button>
+          <button class="ql-btn" onclick="setLength(32)">32</button>
+          <button class="ql-btn" onclick="setLength(64)">64</button>
+          <button class="ql-btn" onclick="setLength(128)">128</button>
+        </div>
+      </div>
+
+      <div class="gen-display" id="genDisplay">
+        <span class="gen-placeholder" id="genPlaceholder">Click "Generate" to create a secure password</span>
+        <span class="gen-pw-text" id="genPwText" style="display:none"></span>
+      </div>
+
+      <div class="gen-actions">
+        <button class="btn-gen" onclick="generatePassword()">⟳ Generate</button>
+        <button class="btn-copy" id="copyGenBtn" onclick="copyGenerated()">Copy</button>
+      </div>
+    </div>
+
+    <div class="card" id="genStrengthCard" style="display:none">
+      <div class="card-label">// generated password analysis</div>
+      <div class="strength-row">
+        <div class="strength-bars">
+          <div class="bar-seg" id="gbar0"></div>
+          <div class="bar-seg" id="gbar1"></div>
+          <div class="bar-seg" id="gbar2"></div>
+          <div class="bar-seg" id="gbar3"></div>
+          <div class="bar-seg" id="gbar4"></div>
+        </div>
+        <div class="strength-label" id="gStrengthLabel"></div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-cell"><div class="stat-val" id="gStatLen">—</div><div class="stat-key">Length</div></div>
+        <div class="stat-cell"><div class="stat-val" id="gStatEntropy">—</div><div class="stat-key">Entropy (bits)</div></div>
+        <div class="stat-cell"><div class="stat-val" id="gStatCharset">—</div><div class="stat-key">Charset Size</div></div>
+      </div>
+      <div class="crack-list" id="gCrackList" style="margin-top:16px"></div>
+    </div>
+  </div>
+
+  <footer>
+    PassForge — Open Source Password Security Tool<br>
+    🔒 No passwords stored or transmitted · All analysis runs locally in your browser<br>
+    Built by <a href="https://github.com/d0tahmed" target="_blank" rel="noopener">d0tahmed</a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/d0tahmed/passforge" target="_blank" rel="noopener">View on GitHub</a>
+    &nbsp;·&nbsp;
+    <a href="#" onclick="return false;">MIT License</a>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ════════════════════════════════════════════════
+     CYBERPUNK CANVAS BACKGROUND
+════════════════════════════════════════════════ -->
+<script>
+(function() {
+  const canvas = document.getElementById('bgCanvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, raf;
+  let t = 0;
+
+  // ── Config ──
+  const CFG = {
+    gridSize: 60,
+    nodeCount: 55,
+    particleCount: 120,
+    matrixCols: 0,  // computed
+    // colors
+    gridColor:    'rgba(0,255,170,0.035)',
+    gridColorH:   'rgba(0,207,255,0.05)',
+    nodeColor:    'rgba(0,255,170,0.6)',
+    edgeColor:    'rgba(0,255,170,0.12)',
+    edgeColor2:   'rgba(0,207,255,0.08)',
+    pulseColor:   'rgba(0,255,170,0.9)',
+    matrixColor:  'rgba(0,255,170,',
+    matrixColor2: 'rgba(0,207,255,',
+  };
+
+  // ── Nodes (circuit graph) ──
+  let nodes = [], edges = [];
+
+  function initNodes() {
+    nodes = [];
+    for (let i = 0; i < CFG.nodeCount; i++) {
+      nodes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: (Math.random() - 0.5) * 0.25,
+        vy: (Math.random() - 0.5) * 0.25,
+        r: Math.random() * 1.5 + 0.5,
+        pulse: Math.random() * Math.PI * 2,
+        pulseSpeed: 0.02 + Math.random() * 0.03,
+        type: Math.random() > 0.8 ? 'bright' : 'dim',
+        color: Math.random() > 0.5 ? 0 : 1, // 0=green, 1=cyan
+      });
+    }
+    buildEdges();
+  }
+
+  function buildEdges() {
+    edges = [];
+    const maxDist = Math.min(W, H) * 0.22;
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const dx = nodes[i].x - nodes[j].x;
+        const dy = nodes[i].y - nodes[j].y;
+        const d  = Math.sqrt(dx * dx + dy * dy);
+        if (d < maxDist) edges.push([i, j, d, maxDist]);
+      }
+    }
+  }
+
+  // ── Matrix rain ──
+  let cols = [], colDrops = [], colChars = [], colSpeeds = [], colBrightness = [];
+
+  function initMatrix() {
+    const colW = 18;
+    CFG.matrixCols = Math.ceil(W / colW);
+    cols = new Array(CFG.matrixCols).fill(null).map((_, i) => i * colW + colW / 2);
+    colDrops    = cols.map(() => Math.random() * -H);
+    colChars    = cols.map(() => randomMatrixChar());
+    colSpeeds   = cols.map(() => 0.8 + Math.random() * 2.2);
+    colBrightness = cols.map(() => 0.1 + Math.random() * 0.4);
+  }
+
+  const MATRIX_CHARS = '01アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモ#$%&*<>[]{}|;:ABCDEF0123456789';
+  function randomMatrixChar() {
+    return MATRIX_CHARS[Math.floor(Math.random() * MATRIX_CHARS.length)];
+  }
+
+  // ── Particles (floating dots) ──
+  let particles = [];
+
+  function initParticles() {
+    particles = [];
+    for (let i = 0; i < CFG.particleCount; i++) {
+      particles.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: (Math.random() - 0.5) * 0.3,
+        vy: (Math.random() - 0.5) * 0.3,
+        alpha: 0.1 + Math.random() * 0.4,
+        r: Math.random() * 1.2 + 0.3,
+        color: Math.random() > 0.6 ? 1 : 0,
+      });
+    }
+  }
+
+  // ── Hex grid scanlines (moving) ──
+  let scanY = 0;
+
+  function resize() {
+    W = canvas.width  = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+    initNodes();
+    initMatrix();
+    initParticles();
+  }
+
+  function drawGrid() {
+    ctx.save();
+    const offset = (t * 8) % CFG.gridSize;
+
+    // Horizontal lines
+    ctx.beginPath();
+    ctx.strokeStyle = CFG.gridColor;
+    ctx.lineWidth = 0.5;
+    for (let y = -CFG.gridSize + (offset % CFG.gridSize); y < H + CFG.gridSize; y += CFG.gridSize) {
+      ctx.moveTo(0, y); ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+
+    // Vertical lines
+    ctx.beginPath();
+    ctx.strokeStyle = CFG.gridColorH;
+    for (let x = 0; x < W + CFG.gridSize; x += CFG.gridSize) {
+      ctx.moveTo(x, 0); ctx.lineTo(x, H);
+    }
+    ctx.stroke();
+
+    // Glowing horizontal scan pulse
+    const scanPos = (t * 40) % (H + 200) - 100;
+    const grad = ctx.createLinearGradient(0, scanPos - 40, 0, scanPos + 40);
+    grad.addColorStop(0, 'transparent');
+    grad.addColorStop(0.5, 'rgba(0,255,170,0.04)');
+    grad.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, scanPos - 40, W, 80);
+
+    ctx.restore();
+  }
+
+  function drawMatrix() {
+    ctx.save();
+    ctx.font = '11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+
+    for (let i = 0; i < cols.length; i++) {
+      const bright = colBrightness[i];
+      const isGreen = i % 3 !== 0;
+      const baseColor = isGreen ? CFG.matrixColor : CFG.matrixColor2;
+
+      // Head character — brighter
+      const headY = colDrops[i];
+      if (headY > 0 && headY < H + 20) {
+        ctx.fillStyle = isGreen
+          ? `rgba(160,255,220,${bright * 2})`
+          : `rgba(100,220,255,${bright * 1.5})`;
+        ctx.fillText(colChars[i], cols[i], headY);
+      }
+
+      // Trail
+      const trailLen = 8 + Math.floor(Math.random() * 6);
+      for (let j = 1; j < trailLen; j++) {
+        const ty = headY - j * 14;
+        if (ty < 0 || ty > H) continue;
+        const alpha = (1 - j / trailLen) * bright * 0.5;
+        ctx.fillStyle = baseColor + alpha + ')';
+        ctx.fillText(randomMatrixChar(), cols[i], ty);
+      }
+
+      // Advance drop
+      colDrops[i] += colSpeeds[i];
+      if (colDrops[i] > H + 150 && Math.random() > 0.97) {
+        colDrops[i] = Math.random() * -200;
+        colBrightness[i] = 0.1 + Math.random() * 0.4;
+        colChars[i] = randomMatrixChar();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawNodes() {
+    ctx.save();
+
+    // Edges
+    for (const [i, j, d, maxD] of edges) {
+      const ni = nodes[i], nj = nodes[j];
+      const alpha = (1 - d / maxD) * 0.25;
+      const col = (ni.color + nj.color === 1)
+        ? `rgba(0,207,255,${alpha})`
+        : ni.color === 0
+          ? `rgba(0,255,170,${alpha})`
+          : `rgba(181,122,255,${alpha * 0.6})`;
+      ctx.beginPath();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 0.6;
+      ctx.moveTo(ni.x, ni.y);
+      ctx.lineTo(nj.x, nj.y);
+      ctx.stroke();
+
+      // Animated data packet traveling along edge
+      const progress = ((t * 0.3 + i * 0.1) % 1);
+      const px = ni.x + (nj.x - ni.x) * progress;
+      const py = ni.y + (nj.y - ni.y) * progress;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.2, 0, Math.PI * 2);
+      ctx.fillStyle = ni.color === 0 ? 'rgba(0,255,170,0.8)' : 'rgba(0,207,255,0.8)';
+      ctx.fill();
+    }
+
+    // Nodes
+    for (const n of nodes) {
+      n.pulse += n.pulseSpeed;
+      const p = (Math.sin(n.pulse) + 1) / 2;
+      const baseR = n.type === 'bright' ? n.r * 2 : n.r;
+      const glow  = n.type === 'bright' ? p * 8 : p * 4;
+      const glowColor = n.color === 0 ? `rgba(0,255,170,` : `rgba(0,207,255,`;
+      const alpha = n.type === 'bright' ? 0.6 + p * 0.4 : 0.2 + p * 0.2;
+
+      // Glow halo
+      if (n.type === 'bright') {
+        const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, glow * 2);
+        g.addColorStop(0, glowColor + (alpha * 0.6) + ')');
+        g.addColorStop(1, glowColor + '0)');
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, glow * 2, 0, Math.PI * 2);
+        ctx.fillStyle = g;
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, baseR, 0, Math.PI * 2);
+      ctx.fillStyle = glowColor + alpha + ')';
+      ctx.fill();
+
+      // Move
+      n.x += n.vx; n.y += n.vy;
+      if (n.x < -50) n.x = W + 50;
+      if (n.x > W + 50) n.x = -50;
+      if (n.y < -50) n.y = H + 50;
+      if (n.y > H + 50) n.y = -50;
+    }
+
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    ctx.save();
+    for (const p of particles) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = p.color === 0
+        ? `rgba(0,255,170,${p.alpha})`
+        : `rgba(0,207,255,${p.alpha})`;
+      ctx.fill();
+
+      p.x += p.vx; p.y += p.vy;
+      if (p.x < 0) p.x = W; if (p.x > W) p.x = 0;
+      if (p.y < 0) p.y = H; if (p.y > H) p.y = 0;
+    }
+    ctx.restore();
+  }
+
+  // Hexagon decorations
+  function drawHexDeco() {
+    ctx.save();
+    const hexes = [
+      { x: W * 0.92, y: H * 0.08, r: 60, a: 0.04 },
+      { x: W * 0.06, y: H * 0.85, r: 80, a: 0.03 },
+      { x: W * 0.5,  y: H * 0.5,  r: 180, a: 0.012 },
+    ];
+    for (const h of hexes) {
+      const rot = t * 0.05 * (Math.random() > 0.5 ? 1 : -1);
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = (Math.PI / 3) * i + rot;
+        const px = h.x + h.r * Math.cos(angle);
+        const py = h.y + h.r * Math.sin(angle);
+        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(0,255,170,${h.a})`;
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function frame() {
+    t += 0.008;
+    ctx.clearRect(0, 0, W, H);
+
+    // Deep dark gradient bg
+    const bgGrad = ctx.createRadialGradient(W/2, H * 0.3, 0, W/2, H * 0.5, Math.max(W, H));
+    bgGrad.addColorStop(0, '#060812');
+    bgGrad.addColorStop(1, '#04050c');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    drawGrid();
+    drawMatrix();
+    drawNodes();
+    drawParticles();
+    drawHexDeco();
+
+    // Rebuild edges periodically
+    if (Math.round(t * 125) % 200 === 0) buildEdges();
+
+    raf = requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+  frame();
+})();
+</script>
+
+<!-- ════════════════════════════════════════════════
+     APP LOGIC
+════════════════════════════════════════════════ -->
+<script>
+  const COMMON_PASSWORDS = new Set([
+    'password','123456','password1','12345678','qwerty','abc123','monkey','1234567',
+    '12345','1234567890','dragon','111111','baseball','iloveyou','trustno1','1234',
+    'sunshine','master','welcome','shadow','ashley','football','jesus','michael',
+    'ninja','mustang','password2','superman','batman','letmein','hello','freedom',
+    'whatever','qazwsx','zxcvbn','passw0rd','qwerty123','admin','pass','test',
+    'login','000000','starwars','solo','princess','654321','lovely','donald',
+    'password123','qwertyuiop','liverpool','soccer','anthony','friends','access',
+    'ferrari','corvette','ranger','snoopy','matrix','aaaaaa','thomas','tigger',
+    'jordan','hunter','buster','harley','ginger','summer','winter','spring',
+    'flower','rocket','secret','charlie','george','samsung','iphone','android',
+    'windows','google','letmein1','trustno1','abc1234','pa$$word','p@ssword',
+  ]);
+
+  const SCENARIOS = [
+    { label: 'Online Attack',         speed: 1e3,  unit: '10³/s',   desc: 'Rate-limited web login' },
+    { label: 'Offline · Slow Hash',   speed: 1e6,  unit: '10⁶/s',   desc: 'bcrypt / Argon2' },
+    { label: 'Offline · MD5 / SHA-1', speed: 1e10, unit: '10¹⁰/s',  desc: 'GPU hash cracking' },
+    { label: 'Dedicated Cluster',     speed: 1e13, unit: '10¹³/s',  desc: 'Large-scale hardware' },
+    { label: 'Nation-State Actor',    speed: 1e15, unit: '10¹⁵/s',  desc: 'Supercomputer array' },
+  ];
+
+  function getCharsetSize(pw) {
+    let s = 0;
+    if (/[a-z]/.test(pw)) s += 26;
+    if (/[A-Z]/.test(pw)) s += 26;
+    if (/[0-9]/.test(pw)) s += 10;
+    if (/[^a-zA-Z0-9]/.test(pw)) s += 32;
+    return s;
+  }
+
+  function calcEntropy(pw) {
+    const cs = getCharsetSize(pw);
+    return (!cs || !pw.length) ? 0 : Math.log2(cs) * pw.length;
+  }
+
+  function hasRepeats(pw) {
+    if (/(.)\1{2,}/.test(pw)) return true;
+    if (/(?:012|123|234|345|456|567|678|789|890|987|876|765|654|543|432|321|210)/i.test(pw)) return true;
+    if (/(?:abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|jkl|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz)/i.test(pw)) return true;
+    if (/(?:qwert|asdf|zxcv|yuiop|hjkl)/i.test(pw)) return true;
+    return false;
+  }
+
+  function scorePassword(pw) {
+    if (!pw) return -1;
+    const isCommon = COMMON_PASSWORDS.has(pw.toLowerCase());
+    if (isCommon || pw.length < 4) return 0;
+    const entropy = calcEntropy(pw);
+    const hasRep  = hasRepeats(pw);
+    const variety = [/[A-Z]/.test(pw), /[a-z]/.test(pw), /[0-9]/.test(pw), /[^a-zA-Z0-9]/.test(pw)].filter(Boolean).length;
+
+    let score = 0;
+    if (entropy >= 28) score = 1;
+    if (entropy >= 42) score = 2;
+    if (entropy >= 62) score = 3;
+    if (entropy >= 82) score = 4;
+
+    if (hasRep)        score = Math.max(0, score - 1);
+    if (pw.length < 8) score = Math.min(score, 1);
+    if (variety === 4 && pw.length >= 16) score = Math.min(4, score + 1);
+
+    return Math.min(4, Math.max(0, score));
+  }
+
+  const LABELS = ['Very Weak', 'Weak', 'Fair', 'Strong', 'Very Strong'];
+
+  function formatTime(seconds) {
+    if (seconds < 1)       return { text: 'Instant',               cls: 'ct-instant' };
+    if (seconds < 60)      return { text: `${Math.ceil(seconds)}s`, cls: 'ct-instant' };
+    if (seconds < 3600)    return { text: `${Math.ceil(seconds/60)} min`,   cls: 'ct-minutes' };
+    if (seconds < 86400)   return { text: `${Math.ceil(seconds/3600)} hrs`,  cls: 'ct-hours'  };
+    if (seconds < 2.628e6) return { text: `${Math.ceil(seconds/86400)} days`,cls: 'ct-days'   };
+    if (seconds < 3.156e7) return { text: `${Math.ceil(seconds/2.628e6)} months`, cls: 'ct-days' };
+    const yr = seconds / 3.156e7;
+    if (yr < 1e3)   return { text: `${Math.round(yr)} yrs`,      cls: 'ct-years'   };
+    if (yr < 1e6)   return { text: `${(yr/1e3).toFixed(1)}K yrs`,cls: 'ct-years'   };
+    if (yr < 1e9)   return { text: `${(yr/1e6).toFixed(1)}M yrs`,cls: 'ct-infinite'};
+    if (yr < 1e12)  return { text: `${(yr/1e9).toFixed(1)}B yrs`,cls: 'ct-infinite'};
+    return { text: '∞ Uncrackable', cls: 'ct-infinite' };
+  }
+
+  function getCrackTimes(pw) {
+    const cs = getCharsetSize(pw);
+    if (!cs || !pw.length) return null;
+    const combos = Math.pow(cs, pw.length);
+    return SCENARIOS.map(s => ({ ...s, seconds: combos / s.speed / 2 }));
+  }
+
+  function renderCrackList(times, id) {
+    const el = document.getElementById(id);
+    if (!times) { el.innerHTML = '<div class="empty-hint">Enter a password to see crack time estimates.</div>'; return; }
+    el.innerHTML = times.map(t => {
+      const f = formatTime(t.seconds);
+      return `<div class="crack-row">
+        <span class="crack-scenario">${t.label}<br>
+          <small style="font-size:10px;opacity:0.45">${t.desc}</small></span>
+        <span class="crack-speed">${t.unit}</span>
+        <span class="crack-time ${f.cls}">${f.text}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function renderBars(score, pfx) {
+    for (let i = 0; i < 5; i++) {
+      const el = document.getElementById(pfx + 'bar' + i);
+      el.className = 'bar-seg';
+      if (score >= 0 && i <= score) el.classList.add('lit-' + score);
+    }
+  }
+
+  function setCheck(id, pass) {
+    const el = document.getElementById(id);
+    el.className = 'check-item' + (pass ? ' pass' : '');
+    el.querySelector('.check-icon').textContent = pass ? '✓' : '·';
+  }
+
+  function analyzePassword() {
+    const pw      = document.getElementById('pwInput').value;
+    const score   = scorePassword(pw);
+    const entropy = Math.round(calcEntropy(pw) * 10) / 10;
+    const cs      = getCharsetSize(pw);
+
+    renderBars(score, '');
+
+    const lbl = document.getElementById('strengthLabel');
+    if (!pw) { lbl.textContent = '—'; lbl.className = 'strength-label'; }
+    else { lbl.textContent = LABELS[score]; lbl.className = 'strength-label sl-' + score; }
+
+    document.getElementById('statLen').textContent    = pw.length;
+    document.getElementById('statEntropy').textContent = entropy;
+    document.getElementById('statCharset').textContent = cs;
+    document.getElementById('entropyVal').textContent  = entropy;
+    document.getElementById('entropyFill').style.width = Math.min(100, (entropy / 128) * 100) + '%';
+
+    setCheck('chk-len',      pw.length >= 8);
+    setCheck('chk-upper',    /[A-Z]/.test(pw));
+    setCheck('chk-lower',    /[a-z]/.test(pw));
+    setCheck('chk-digit',    /[0-9]/.test(pw));
+    setCheck('chk-symbol',   /[^a-zA-Z0-9]/.test(pw));
+    setCheck('chk-nocommon', pw.length > 0 && !COMMON_PASSWORDS.has(pw.toLowerCase()));
+    setCheck('chk-norep',    pw.length > 0 && !hasRepeats(pw));
+
+    renderCrackList(pw ? getCrackTimes(pw) : null, 'crackList');
+  }
+
+  function toggleVisibility() {
+    const inp  = document.getElementById('pwInput');
+    const icon = document.getElementById('eyeIcon');
+    if (inp.type === 'password') {
+      inp.type = 'text';
+      icon.innerHTML = `<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>`;
+    } else {
+      inp.type = 'password';
+      icon.innerHTML = `<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>`;
+    }
+  }
+
+  // ── Generator ──
+  const CHARS = {
+    lower:   'abcdefghijklmnopqrstuvwxyz',
+    upper:   'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+    digits:  '0123456789',
+    symbols: '!@#$%^&*()_+-=[]{}|;:,.<>?',
+  };
+
+  function updateOpt(inp, labelId) {
+    const lbl = document.getElementById(labelId);
+    const ind = lbl.querySelector('.opt-indicator');
+    lbl.classList.toggle('checked', inp.checked);
+    ind.textContent = inp.checked ? '✓' : '';
+  }
+
+  function onSlide(val) {
+    document.getElementById('sliderNum').textContent = val;
+    document.querySelectorAll('.ql-btn').forEach(b =>
+      b.classList.toggle('active', parseInt(b.textContent) === parseInt(val))
+    );
+  }
+
+  function setLength(val) {
+    document.getElementById('lengthSlider').value = val;
+    onSlide(val);
+  }
+
+  function randInt(max) {
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return a[0] % max;
+  }
+
+  function generatePassword() {
+    const opts   = {
+      lower:   document.getElementById('optLower').querySelector('input').checked,
+      upper:   document.getElementById('optUpper').querySelector('input').checked,
+      digits:  document.getElementById('optDigits').querySelector('input').checked,
+      symbols: document.getElementById('optSymbols').querySelector('input').checked,
+    };
+    const length = parseInt(document.getElementById('lengthSlider').value);
+    let pool = '', guaranteed = [];
+
+    if (opts.lower)   { pool += CHARS.lower;   guaranteed.push(CHARS.lower[randInt(26)]); }
+    if (opts.upper)   { pool += CHARS.upper;   guaranteed.push(CHARS.upper[randInt(26)]); }
+    if (opts.digits)  { pool += CHARS.digits;  guaranteed.push(CHARS.digits[randInt(10)]); }
+    if (opts.symbols) { pool += CHARS.symbols; guaranteed.push(CHARS.symbols[randInt(CHARS.symbols.length)]); }
+
+    if (!pool) { showToast('Select at least one character type!'); return; }
+
+    const arr = new Uint32Array(length);
+    crypto.getRandomValues(arr);
+    let pwArr = Array.from(arr, v => pool[v % pool.length]);
+
+    // Guarantee at least one of each selected type
+    guaranteed.forEach((ch, i) => { pwArr[randInt(length)] = ch; });
+    const pw = pwArr.join('');
+
+    // Render with color coding
+    const colored = pw.split('').map(ch => {
+      if (/[A-Z]/.test(ch)) return `<span class="ch-upper">${ch}</span>`;
+      if (/[0-9]/.test(ch)) return `<span class="ch-digit">${ch}</span>`;
+      if (/[^a-zA-Z]/.test(ch)) return `<span class="ch-symbol">${ch}</span>`;
+      return ch;
+    }).join('');
+
+    document.getElementById('genPlaceholder').style.display = 'none';
+    const el = document.getElementById('genPwText');
+    el.style.display = '';
+    el.innerHTML     = colored;
+    el.dataset.plain = pw;
+
+    const cb = document.getElementById('copyGenBtn');
+    cb.textContent = 'Copy';
+    cb.classList.remove('copied');
+
+    // Show analysis card
+    const card = document.getElementById('genStrengthCard');
+    card.style.display = 'block';
+    const score   = scorePassword(pw);
+    const entropy = Math.round(calcEntropy(pw) * 10) / 10;
+    const cs      = getCharsetSize(pw);
+    renderBars(score, 'g');
+    const gl = document.getElementById('gStrengthLabel');
+    gl.textContent = LABELS[score];
+    gl.className   = 'strength-label sl-' + score;
+    document.getElementById('gStatLen').textContent     = pw.length;
+    document.getElementById('gStatEntropy').textContent  = entropy;
+    document.getElementById('gStatCharset').textContent  = cs;
+    renderCrackList(getCrackTimes(pw), 'gCrackList');
+  }
+
+  function copyGenerated() {
+    const pw = document.getElementById('genPwText').dataset.plain;
+    if (!pw) return;
+    navigator.clipboard.writeText(pw).then(() => {
+      const btn = document.getElementById('copyGenBtn');
+      btn.textContent = '✓ Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+      showToast('Password copied to clipboard!');
+    }).catch(() => showToast('Copy failed — try manually'));
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  function switchTab(name, btn) {
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    btn.classList.add('active');
+  }
+</script>
+
+</body>
+</html>
